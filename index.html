@@ -100,6 +100,21 @@
     flex: none;
   }
 
+  .grid-size {
+    display: flex;
+    align-items: center;
+    gap: clamp(4px, 0.7vmin, 8px);
+    padding-right: clamp(6px, 1vmin, 12px);
+    margin-right: clamp(2px, 0.5vmin, 6px);
+    border-right: 1px solid var(--line);
+  }
+
+  .grid-times {
+    color: var(--muted);
+    font-size: clamp(0.7rem, 1.3vmin, 0.85rem);
+    line-height: 1;
+  }
+
   button {
     font: inherit;
     font-size: clamp(0.74rem, 1.5vmin, 0.92rem);
@@ -295,8 +310,8 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--grid-cols, 2), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--grid-rows, 2), minmax(0, 1fr));
     gap: var(--gap);
     padding: var(--gap);
   }
@@ -510,11 +525,13 @@
   /* ---------- Small screens ---------- */
 
   @media (max-width: 560px) {
-    .brand p { display: none; }
+    .brand-text { display: none; }
     #fullscreenBtn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #fullscreenBtn { padding: clamp(6px, 1vmin, 10px); }
     #refreshBtn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #refreshBtn { padding: clamp(6px, 1vmin, 10px); }
+    .grid-size { gap: 4px; padding-right: 0; margin-right: 0; border-right: 0; }
+    .grid-times { font-size: 0.7rem; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -534,10 +551,15 @@
         </svg>
         <div class="brand-text">
           <h1>Camera Wall</h1>
-          <p>Four cameras, one wall</p>
+          <p>Your cameras, one wall</p>
         </div>
       </div>
       <div class="actions">
+        <div class="grid-size" role="group" aria-label="Grid size">
+          <select id="rowsSelect" name="rows" aria-label="Rows"></select>
+          <span class="grid-times" aria-hidden="true">×</span>
+          <select id="colsSelect" name="cols" aria-label="Columns"></select>
+        </div>
         <button id="refreshBtn" type="button" title="Re-scan for connected cameras">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
@@ -572,13 +594,19 @@
 (() => {
   "use strict";
 
-  const SLOT_COUNT = 4;
   const grid = document.getElementById("grid");
   const noticeEl = document.getElementById("notice");
   const refreshBtn = document.getElementById("refreshBtn");
   const fullscreenBtn = document.getElementById("fullscreenBtn");
+  const rowsSelect = document.getElementById("rowsSelect");
+  const colsSelect = document.getElementById("colsSelect");
   const app = document.getElementById("app");
   const media = navigator.mediaDevices;
+
+  const MIN_GRID = 1;
+  const MAX_GRID = 5;
+  let gridRows = 2;
+  let gridCols = 2;
 
   const DEFAULT_RESOLUTION = "720";
   const DEFAULT_FRAME_RATE = "auto";
@@ -734,6 +762,7 @@
       controlsTimer: 0,
     };
 
+    fillSelect(tile, buildLabelMap(devices));
     video.volume = DEFAULT_VOLUME;
     setupCameraSettings(tile);
     setupControlVisibility(tile);
@@ -759,7 +788,8 @@
     });
 
     tiles.push(tile);
-    setCellState(tile, "idle", "Waiting for camera permission…");
+    setCellState(tile, "idle", "No camera selected", "Hover or tap this view, then choose a camera.");
+    return tile;
   }
 
   /* ---------- Per-camera control visibility ---------- */
@@ -1392,10 +1422,59 @@
     noticeEl.hidden = true;
   }
 
+  /* ---------- Grid size ---------- */
+
+  function initGridControls() {
+    for (let n = MIN_GRID; n <= MAX_GRID; n += 1) {
+      rowsSelect.append(new Option(n === 1 ? "1 Row" : `${n} Rows`, String(n)));
+      colsSelect.append(new Option(n === 1 ? "1 Column" : `${n} Columns`, String(n)));
+    }
+    rowsSelect.value = String(gridRows);
+    colsSelect.value = String(gridCols);
+    rowsSelect.addEventListener("change", onGridSizeChange);
+    colsSelect.addEventListener("change", onGridSizeChange);
+  }
+
+  function onGridSizeChange() {
+    applyGridSize(Number(rowsSelect.value), Number(colsSelect.value));
+  }
+
+  function applyGridSize(rows, cols) {
+    const nextRows = Math.max(MIN_GRID, Math.min(MAX_GRID, Math.trunc(rows) || MIN_GRID));
+    const nextCols = Math.max(MIN_GRID, Math.min(MAX_GRID, Math.trunc(cols) || MIN_GRID));
+
+    restoreEnlargedView();
+    closeSettingsPanels();
+
+    gridRows = nextRows;
+    gridCols = nextCols;
+    rowsSelect.value = String(gridRows);
+    colsSelect.value = String(gridCols);
+    grid.style.setProperty("--grid-rows", String(gridRows));
+    grid.style.setProperty("--grid-cols", String(gridCols));
+
+    const target = gridRows * gridCols;
+    const added = [];
+
+    while (tiles.length > target) {
+      const tile = tiles.pop();
+      stopTile(tile);
+      clearTimeout(tile.controlsTimer);
+      tile.cell.remove();
+    }
+
+    while (tiles.length < target) {
+      added.push(createTile(tiles.length));
+    }
+
+    if (added.length) assignUnusedCameras(added);
+  }
+
   /* ---------- Start-up ---------- */
 
   async function init() {
-    for (let i = 0; i < SLOT_COUNT; i += 1) createTile(i);
+    initGridControls();
+    applyGridSize(gridRows, gridCols);
     initFullscreen();
     syncFullscreenButton();
 
@@ -1442,16 +1521,16 @@
       showNotice(`${title}. ${detail}`);
     }
 
-    assignDefaultCameras();
+    assignUnusedCameras();
   }
 
-  function assignDefaultCameras() {
+  function assignUnusedCameras(targetTiles = tiles) {
     const used = new Set();
     for (const tile of tiles) {
       if (tile.deviceId) used.add(tile.deviceId);
     }
 
-    for (const tile of tiles) {
+    for (const tile of targetTiles) {
       if (tile.deviceId) continue;
       const device = devices.find((candidate) => !used.has(candidate.deviceId));
       if (!device) return;
