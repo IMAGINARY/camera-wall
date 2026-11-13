@@ -172,11 +172,28 @@
     bottom: 0;
     z-index: 2;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: clamp(4px, 0.8vmin, 8px);
     padding: clamp(8px, 1.7vmin, 18px);
     padding-top: clamp(24px, 5vmin, 52px);
     background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0));
     pointer-events: none;
+  }
+
+  .camera-select { flex: 1 1 14ch; }
+
+  .stream-options {
+    display: flex;
+    flex: 0 0 auto;
+    gap: clamp(4px, 0.8vmin, 8px);
+    pointer-events: none;
+  }
+
+  .stream-options select {
+    padding-left: clamp(9px, 1.3vmin, 14px);
+    padding-right: clamp(24px, 3.2vmin, 34px);
+    background-position: right clamp(8px, 1.2vmin, 13px) center;
   }
 
   select {
@@ -361,7 +378,27 @@
   const app = document.getElementById("app");
   const media = navigator.mediaDevices;
 
-  /** @type {{cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, token: number}[]} */
+  const DEFAULT_RESOLUTION = "auto";
+  const DEFAULT_FRAME_RATE = "auto";
+
+  const RESOLUTION_PRESETS = [
+    { value: "auto", label: "Auto res" },
+    { value: "480", label: "480p", width: 640, height: 480 },
+    { value: "720", label: "720p", width: 1280, height: 720 },
+    { value: "1080", label: "1080p", width: 1920, height: 1080 },
+    { value: "1440", label: "1440p", width: 2560, height: 1440 },
+    { value: "2160", label: "2160p", width: 3840, height: 2160 },
+  ];
+
+  const FRAME_RATE_PRESETS = [
+    { value: "auto", label: "Auto fps" },
+    { value: "15", label: "15 fps" },
+    { value: "24", label: "24 fps" },
+    { value: "30", label: "30 fps" },
+    { value: "60", label: "60 fps" },
+  ];
+
+  /** @type {{cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, token: number}[]} */
   const tiles = [];
   let devices = [];
   let labelsRefreshed = false;
@@ -395,15 +432,37 @@
     bar.className = "cell-bar";
 
     const select = document.createElement("select");
+    select.className = "camera-select";
     select.id = `camera-select-${index + 1}`;
     select.name = `camera-${index + 1}`;
     select.setAttribute("aria-label", `Camera for view ${index + 1}`);
     select.append(new Option("Off", ""));
-    select.addEventListener("change", () => {
-      startTile(tile, select.value);
-    });
 
-    bar.append(select);
+    const resolutionSelect = document.createElement("select");
+    resolutionSelect.className = "resolution-select";
+    resolutionSelect.id = `resolution-select-${index + 1}`;
+    resolutionSelect.name = `resolution-${index + 1}`;
+    resolutionSelect.setAttribute("aria-label", `Resolution for view ${index + 1}`);
+    for (const preset of RESOLUTION_PRESETS) {
+      resolutionSelect.append(new Option(preset.label, preset.value));
+    }
+    resolutionSelect.value = DEFAULT_RESOLUTION;
+
+    const fpsSelect = document.createElement("select");
+    fpsSelect.className = "fps-select";
+    fpsSelect.id = `fps-select-${index + 1}`;
+    fpsSelect.name = `fps-${index + 1}`;
+    fpsSelect.setAttribute("aria-label", `Frame rate for view ${index + 1}`);
+    for (const preset of FRAME_RATE_PRESETS) {
+      fpsSelect.append(new Option(preset.label, preset.value));
+    }
+    fpsSelect.value = DEFAULT_FRAME_RATE;
+
+    const streamOptions = document.createElement("div");
+    streamOptions.className = "stream-options";
+    streamOptions.append(resolutionSelect, fpsSelect);
+
+    bar.append(select, streamOptions);
     cell.append(video, status, bar);
     grid.append(cell);
 
@@ -411,11 +470,28 @@
       cell,
       video,
       select,
+      resolutionSelect,
+      fpsSelect,
       status,
       stream: null,
       deviceId: null,
+      resolution: DEFAULT_RESOLUTION,
+      frameRate: DEFAULT_FRAME_RATE,
       token: 0,
     };
+
+    select.addEventListener("change", () => {
+      startTile(tile, select.value);
+    });
+    resolutionSelect.addEventListener("change", () => {
+      tile.resolution = resolutionSelect.value;
+      if (tile.deviceId) startTile(tile, tile.deviceId);
+    });
+    fpsSelect.addEventListener("change", () => {
+      tile.frameRate = fpsSelect.value;
+      if (tile.deviceId) startTile(tile, tile.deviceId);
+    });
+
     tiles.push(tile);
     setCellState(tile, "idle", "Waiting for camera permission…");
   }
@@ -467,6 +543,24 @@
 
   /* ---------- Camera streams ---------- */
 
+  function buildVideoConstraints(tile, deviceId) {
+    const video = { deviceId: { exact: deviceId } };
+    const preset = RESOLUTION_PRESETS.find((entry) => entry.value === tile.resolution);
+
+    // `ideal` lets the camera pick its closest supported mode, so cameras with
+    // unusual native aspect ratios still work and are never cropped by us.
+    if (preset && preset.width) {
+      video.width = { ideal: preset.width };
+      video.height = { ideal: preset.height };
+    }
+
+    if (tile.frameRate !== "auto") {
+      video.frameRate = { ideal: Number(tile.frameRate) };
+    }
+
+    return video;
+  }
+
   async function startTile(tile, deviceId, attempt = 1) {
     stopTile(tile);
     tile.deviceId = deviceId || null;
@@ -487,11 +581,7 @@
     try {
       const stream = await media.getUserMedia({
         audio: false,
-        video: {
-          deviceId: { exact: deviceId },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
+        video: buildVideoConstraints(tile, deviceId),
       });
 
       // A newer selection (or an Off click) landed while we were waiting.
@@ -556,7 +646,7 @@
       case "TrackStartError":
         return {
           title: "Camera unavailable",
-          detail: "Another app may be using it, or the same camera is selected in two views.",
+          detail: "Another app may be using it, the same camera may be selected twice, or the chosen resolution/frame rate may be too high.",
         };
       case "OverconstrainedError":
       case "ConstraintNotSatisfiedError":
