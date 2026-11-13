@@ -412,6 +412,32 @@
 
   @keyframes spin { to { transform: rotate(360deg); } }
 
+  /* ---------- Auto-hiding per-camera controls ---------- */
+
+  .cell-bar,
+  .mute-btn,
+  .settings-btn {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+
+  .cell-bar { transform: translateY(8px); }
+
+  .cell.controls-visible .cell-bar,
+  .cell.controls-visible .mute-btn,
+  .cell.controls-visible .settings-btn {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s;
+  }
+
+  .cell:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
   /* ---------- Notice toast ---------- */
 
   .notice {
@@ -526,6 +552,8 @@
   const DEFAULT_RESOLUTION = "720";
   const DEFAULT_FRAME_RATE = "auto";
   const DEFAULT_VOLUME = 1;
+  const CONTROLS_HIDE_DELAY = 3000;
+  const CONTROLS_LEAVE_DELAY = 1200;
 
   const RESOLUTION_PRESETS = [
     { value: "auto", label: "Auto res" },
@@ -544,7 +572,7 @@
     { value: "60", label: "60 fps" },
   ];
 
-  /** @type {{index: number, cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, muteBtn: HTMLButtonElement, settingsBtn: HTMLButtonElement, settingsPanel: HTMLElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, volume: number, audioEnabled: boolean, audioToken: number, token: number, closeSettingsPanel?: () => void, updateVolumeUI?: () => void}[]} */
+  /** @type {{index: number, cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, muteBtn: HTMLButtonElement, settingsBtn: HTMLButtonElement, settingsPanel: HTMLElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, volume: number, audioEnabled: boolean, audioToken: number, token: number, controlsTimer: number, closeSettingsPanel?: () => void, updateVolumeUI?: () => void}[]} */
   const tiles = [];
   let devices = [];
   let labelsRefreshed = false;
@@ -560,6 +588,7 @@
   function createTile(index) {
     const cell = document.createElement("section");
     cell.className = "cell";
+    cell.tabIndex = 0;
     cell.setAttribute("aria-label", `Camera view ${index + 1}`);
 
     const video = document.createElement("video");
@@ -649,10 +678,12 @@
       audioEnabled: false,
       audioToken: 0,
       token: 0,
+      controlsTimer: 0,
     };
 
     video.volume = DEFAULT_VOLUME;
     setupCameraSettings(tile);
+    setupControlVisibility(tile);
 
     select.addEventListener("change", () => {
       startTile(tile, select.value);
@@ -672,6 +703,57 @@
 
     tiles.push(tile);
     setCellState(tile, "idle", "Waiting for camera permission…");
+  }
+
+  /* ---------- Per-camera control visibility ---------- */
+
+  function controlsAreBusy(tile) {
+    if (tile.settingsPanel && tile.settingsPanel.classList.contains("open")) return true;
+
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !tile.cell.contains(active)) return false;
+    if (active === tile.cell) return tile.cell.matches(":focus-visible");
+    if (active.matches("select, input, textarea")) return true;
+    return active.matches(":focus-visible");
+  }
+
+  function scheduleControlsHide(tile, delay = CONTROLS_HIDE_DELAY) {
+    clearTimeout(tile.controlsTimer);
+    tile.controlsTimer = window.setTimeout(() => {
+      tile.controlsTimer = 0;
+      if (controlsAreBusy(tile)) {
+        scheduleControlsHide(tile, 1000);
+        return;
+      }
+      tile.cell.classList.remove("controls-visible");
+    }, delay);
+  }
+
+  function showControls(tile) {
+    tile.cell.classList.add("controls-visible");
+    scheduleControlsHide(tile);
+  }
+
+  function setupControlVisibility(tile) {
+    const cell = tile.cell;
+    let lastMoveAt = 0;
+
+    cell.addEventListener("pointerenter", () => showControls(tile));
+    cell.addEventListener("pointermove", () => {
+      const now = Date.now();
+      if (now - lastMoveAt < 200 && cell.classList.contains("controls-visible")) return;
+      lastMoveAt = now;
+      showControls(tile);
+    });
+    cell.addEventListener("pointerdown", () => showControls(tile));
+    cell.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "mouse") scheduleControlsHide(tile, CONTROLS_LEAVE_DELAY);
+    });
+    cell.addEventListener("focusin", () => showControls(tile));
+    cell.addEventListener("focusout", (event) => {
+      if (event.relatedTarget instanceof Node && cell.contains(event.relatedTarget)) return;
+      scheduleControlsHide(tile, 600);
+    });
   }
 
   /* ---------- Tile state ---------- */
@@ -749,7 +831,7 @@
 
     if (!deviceId) {
       tile.audioEnabled = false;
-      setCellState(tile, "idle", "No camera selected", "Pick a camera from the menu below.");
+      setCellState(tile, "idle", "No camera selected", "Hover or tap this view, then choose a camera.");
       return;
     }
 
@@ -906,13 +988,18 @@
     const value = panel.querySelector(".settings-value");
 
     const close = () => {
+      if (panel.contains(document.activeElement)) {
+        button.focus({ preventScroll: true });
+      }
       panel.classList.remove("open");
       button.setAttribute("aria-expanded", "false");
+      scheduleControlsHide(tile, 800);
     };
 
     const open = () => {
       panel.classList.add("open");
       button.setAttribute("aria-expanded", "true");
+      showControls(tile);
       slider.focus({ preventScroll: true });
     };
 
