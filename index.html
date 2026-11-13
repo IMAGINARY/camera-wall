@@ -131,6 +131,39 @@
   #fullscreenBtn[aria-pressed="true"] .icon-enter { display: none; }
   #fullscreenBtn[aria-pressed="true"] .icon-exit { display: inline-block; }
 
+  .mute-btn {
+    position: absolute;
+    top: clamp(8px, 1.5vmin, 16px);
+    right: clamp(8px, 1.5vmin, 16px);
+    z-index: 3;
+    display: none;
+    width: clamp(30px, 4.2vmin, 42px);
+    height: clamp(30px, 4.2vmin, 42px);
+    padding: 0;
+    border-radius: 50%;
+    color: var(--text);
+    background: rgba(14, 17, 22, 0.72);
+    border-color: rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  .cell[data-state="ready"] .mute-btn { display: inline-flex; }
+
+  .mute-btn:hover { background: rgba(26, 31, 40, 0.92); border-color: rgba(255, 255, 255, 0.32); }
+
+  .mute-btn[aria-pressed="true"] {
+    background: rgba(110, 168, 254, 0.2);
+    border-color: rgba(110, 168, 254, 0.65);
+    color: #dbe9ff;
+  }
+
+  .mute-btn svg { width: 55%; height: 55%; }
+
+  .mute-btn .icon-unmuted { display: none; }
+  .mute-btn[aria-pressed="true"] .icon-muted { display: none; }
+  .mute-btn[aria-pressed="true"] .icon-unmuted { display: inline-block; }
+
   /* ---------- Grid ---------- */
 
   #grid {
@@ -398,7 +431,7 @@
     { value: "60", label: "60 fps" },
   ];
 
-  /** @type {{cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, token: number}[]} */
+  /** @type {{index: number, cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, muteBtn: HTMLButtonElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, audioEnabled: boolean, audioToken: number, token: number}[]} */
   const tiles = [];
   let devices = [];
   let labelsRefreshed = false;
@@ -462,21 +495,45 @@
     streamOptions.className = "stream-options";
     streamOptions.append(resolutionSelect, fpsSelect);
 
+    // Audio starts muted; clicking only requests microphone access when needed.
+    const muteBtn = document.createElement("button");
+    muteBtn.type = "button";
+    muteBtn.className = "mute-btn";
+    muteBtn.setAttribute("aria-pressed", "false");
+    muteBtn.setAttribute("aria-label", `Unmute camera ${index + 1}`);
+    muteBtn.title = "Unmute microphone";
+    muteBtn.innerHTML = `
+      <svg class="icon-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
+        <path d="m16 9 6 6"/>
+        <path d="m22 9-6 6"/>
+      </svg>
+      <svg class="icon-unmuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4V5Z"/>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+        <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+      </svg>
+    `;
+
     bar.append(select, streamOptions);
-    cell.append(video, status, bar);
+    cell.append(video, status, bar, muteBtn);
     grid.append(cell);
 
     const tile = {
+      index,
       cell,
       video,
       select,
       resolutionSelect,
       fpsSelect,
+      muteBtn,
       status,
       stream: null,
       deviceId: null,
       resolution: DEFAULT_RESOLUTION,
       frameRate: DEFAULT_FRAME_RATE,
+      audioEnabled: false,
+      audioToken: 0,
       token: 0,
     };
 
@@ -491,6 +548,10 @@
       tile.frameRate = fpsSelect.value;
       if (tile.deviceId) startTile(tile, tile.deviceId);
     });
+    muteBtn.addEventListener("click", () => {
+      if (tile.audioEnabled) muteTile(tile);
+      else unmuteTile(tile);
+    });
 
     tiles.push(tile);
     setCellState(tile, "idle", "Waiting for camera permission…");
@@ -500,6 +561,7 @@
 
   function setCellState(tile, state, title = "", detail = "") {
     tile.cell.dataset.state = state;
+    if (tile.muteBtn) syncMuteButton(tile);
 
     if (state === "ready") {
       tile.status.hidden = true;
@@ -534,6 +596,8 @@
 
   function stopTile(tile) {
     tile.token += 1;
+    tile.audioToken += 1;
+    tile.video.muted = true;
     if (tile.stream) {
       for (const track of tile.stream.getTracks()) track.stop();
       tile.stream = null;
@@ -566,6 +630,7 @@
     tile.deviceId = deviceId || null;
 
     if (!deviceId) {
+      tile.audioEnabled = false;
       setCellState(tile, "idle", "No camera selected", "Pick a camera from the menu below.");
       return;
     }
@@ -596,11 +661,14 @@
       setCellState(tile, "ready");
       hideNotice();
 
+      // Re-acquire audio after a resolution/frame-rate or camera change.
+      if (tile.audioEnabled) ensureAudio(tile);
+
       const track = stream.getVideoTracks()[0];
       if (track) {
         track.addEventListener("ended", () => {
           if (tile.stream === stream) {
-            tile.stream = null;
+            stopTile(tile);
             setCellState(tile, "error", "Camera disconnected", "Reconnect it, then press Refresh.");
           }
         });
@@ -664,6 +732,132 @@
           title: "Could not start camera",
           detail: (err && err.message) || "Unknown error.",
         };
+    }
+  }
+
+  /* ---------- Per-camera audio ---------- */
+
+  function syncMuteButton(tile) {
+    const on = tile.audioEnabled;
+    tile.muteBtn.setAttribute("aria-pressed", String(on));
+    tile.muteBtn.setAttribute("aria-label", `${on ? "Mute" : "Unmute"} camera ${tile.index + 1}`);
+    tile.muteBtn.title = on ? "Mute microphone" : "Unmute microphone";
+  }
+
+  function removeAudioTracks(tile) {
+    if (!tile.stream) return;
+    for (const track of tile.stream.getAudioTracks()) {
+      tile.stream.removeTrack(track);
+      track.stop();
+    }
+  }
+
+  function muteTile(tile) {
+    tile.audioToken += 1;
+    tile.audioEnabled = false;
+    tile.video.muted = true;
+    removeAudioTracks(tile);
+    syncMuteButton(tile);
+  }
+
+  function unmuteTile(tile) {
+    if (!tile.stream) return;
+    tile.audioEnabled = true;
+    syncMuteButton(tile);
+    ensureAudio(tile);
+  }
+
+  async function ensureAudio(tile) {
+    if (!tile.audioEnabled || !tile.stream) return;
+
+    const stream = tile.stream;
+    if (stream.getAudioTracks().length) {
+      tile.video.muted = false;
+      return;
+    }
+
+    const token = tile.token;
+    const audioToken = tile.audioToken;
+
+    try {
+      const audioStream = await media.getUserMedia({
+        audio: await microphoneConstraints(tile),
+        video: false,
+      });
+      const tracks = audioStream.getAudioTracks();
+
+      // The view was muted, restarted, or turned off while we were waiting.
+      if (
+        token !== tile.token ||
+        audioToken !== tile.audioToken ||
+        !tile.audioEnabled ||
+        tile.stream !== stream
+      ) {
+        for (const track of tracks) track.stop();
+        return;
+      }
+
+      if (!tracks.length) {
+        const error = new Error("No audio track available");
+        error.name = "NotFoundError";
+        throw error;
+      }
+
+      for (const track of tracks) {
+        track.addEventListener("ended", () => {
+          if (tile.stream === stream && tile.audioEnabled) {
+            muteTile(tile);
+            showNotice("Microphone disconnected. Audio is now muted.", 4000);
+          }
+        });
+        stream.addTrack(track);
+      }
+      tile.video.muted = false;
+      await tile.video.play().catch(() => {});
+      syncMuteButton(tile);
+    } catch (err) {
+      if (token !== tile.token || audioToken !== tile.audioToken) return;
+      tile.audioEnabled = false;
+      tile.video.muted = true;
+      removeAudioTracks(tile);
+      syncMuteButton(tile);
+      showNotice(describeAudioError(err), 5000);
+    }
+  }
+
+  // Prefer the microphone that belongs to the same physical device as the camera
+  // (matched by groupId); fall back to the system default microphone.
+  async function microphoneConstraints(tile) {
+    try {
+      const all = await media.enumerateDevices();
+      const camera = devices.find((device) => device.deviceId === tile.deviceId);
+      const microphones = all.filter((device) => device.kind === "audioinput" && device.deviceId);
+
+      if (camera && camera.groupId) {
+        const paired = microphones.find(
+          (device) => device.groupId && device.groupId === camera.groupId
+        );
+        if (paired) return { deviceId: { exact: paired.deviceId } };
+      }
+    } catch (err) {
+      // Fall through to the default microphone.
+    }
+    return true;
+  }
+
+  function describeAudioError(err) {
+    switch (err && err.name) {
+      case "NotAllowedError":
+      case "PermissionDeniedError":
+        return "Microphone access was blocked. Allow it in your browser settings, then try again.";
+      case "NotFoundError":
+      case "DevicesNotFoundError":
+        return "No microphone was found for this camera.";
+      case "NotReadableError":
+      case "TrackStartError":
+        return "The microphone is busy or unavailable.";
+      default:
+        return `Could not enable audio: ${(err && err.message) || "unknown error"}`;
     }
   }
 
