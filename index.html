@@ -19,6 +19,8 @@
     --radius: clamp(8px, 1.1vmin, 16px);
     --gap: clamp(4px, 1vmin, 12px);
     --pad: clamp(8px, 1.6vmin, 18px);
+    --ctrl-size: clamp(30px, 4.2vmin, 42px);
+    --ctrl-inset: clamp(8px, 1.5vmin, 16px);
   }
 
   * { box-sizing: border-box; }
@@ -133,12 +135,12 @@
 
   .mute-btn {
     position: absolute;
-    top: clamp(8px, 1.5vmin, 16px);
-    right: clamp(8px, 1.5vmin, 16px);
+    top: var(--ctrl-inset);
+    right: var(--ctrl-inset);
     z-index: 3;
     display: none;
-    width: clamp(30px, 4.2vmin, 42px);
-    height: clamp(30px, 4.2vmin, 42px);
+    width: var(--ctrl-size);
+    height: var(--ctrl-size);
     padding: 0;
     border-radius: 50%;
     color: var(--text);
@@ -163,6 +165,116 @@
   .mute-btn .icon-unmuted { display: none; }
   .mute-btn[aria-pressed="true"] .icon-muted { display: none; }
   .mute-btn[aria-pressed="true"] .icon-unmuted { display: inline-block; }
+
+  /* ---------- Per-camera settings popover ---------- */
+
+  .settings-btn {
+    position: absolute;
+    top: var(--ctrl-inset);
+    right: calc(var(--ctrl-inset) + var(--ctrl-size) + clamp(4px, 0.7vmin, 7px));
+    z-index: 3;
+    display: none;
+    width: var(--ctrl-size);
+    height: var(--ctrl-size);
+    padding: 0;
+    border-radius: 50%;
+    color: var(--text);
+    background: rgba(14, 17, 22, 0.72);
+    border-color: rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  .cell[data-state="ready"] .settings-btn { display: inline-flex; }
+  .settings-btn:hover { background: rgba(26, 31, 40, 0.92); border-color: rgba(255, 255, 255, 0.32); }
+  .settings-btn svg { width: 55%; height: 55%; }
+
+  .settings-popover {
+    position: absolute;
+    top: calc(var(--ctrl-inset) + var(--ctrl-size) + 8px);
+    right: var(--ctrl-inset);
+    z-index: 5;
+    display: none;
+    width: min(230px, calc(100% - var(--ctrl-inset) * 2));
+    padding: clamp(10px, 1.5vmin, 14px) clamp(11px, 1.7vmin, 16px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    background: rgba(12, 15, 20, 0.95);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .settings-popover.open { display: block; }
+
+  .settings-heading {
+    margin: 0 0 clamp(7px, 1.1vmin, 10px);
+    color: var(--text);
+    font-size: clamp(0.68rem, 1.3vmin, 0.82rem);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  .settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(6px, 1vmin, 9px);
+  }
+
+  .settings-section + .settings-section {
+    margin-top: clamp(10px, 1.5vmin, 14px);
+    padding-top: clamp(10px, 1.5vmin, 14px);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    color: var(--muted);
+    font-size: clamp(0.66rem, 1.25vmin, 0.8rem);
+  }
+
+  .settings-label { color: var(--muted); }
+
+  .settings-value {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .settings-range {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 4px;
+    margin: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    outline: none;
+    cursor: pointer;
+  }
+
+  .settings-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border: 2px solid #0b0e13;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px rgba(110, 168, 254, 0.55);
+  }
+
+  .settings-range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: 2px solid #0b0e13;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .settings-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 
   /* ---------- Grid ---------- */
 
@@ -413,6 +525,7 @@
 
   const DEFAULT_RESOLUTION = "auto";
   const DEFAULT_FRAME_RATE = "auto";
+  const DEFAULT_VOLUME = 1;
 
   const RESOLUTION_PRESETS = [
     { value: "auto", label: "Auto res" },
@@ -431,7 +544,7 @@
     { value: "60", label: "60 fps" },
   ];
 
-  /** @type {{index: number, cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, muteBtn: HTMLButtonElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, audioEnabled: boolean, audioToken: number, token: number}[]} */
+  /** @type {{index: number, cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, muteBtn: HTMLButtonElement, settingsBtn: HTMLButtonElement, settingsPanel: HTMLElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, volume: number, audioEnabled: boolean, audioToken: number, token: number, closeSettingsPanel?: () => void, updateVolumeUI?: () => void}[]} */
   const tiles = [];
   let devices = [];
   let labelsRefreshed = false;
@@ -532,10 +645,14 @@
       deviceId: null,
       resolution: DEFAULT_RESOLUTION,
       frameRate: DEFAULT_FRAME_RATE,
+      volume: DEFAULT_VOLUME,
       audioEnabled: false,
       audioToken: 0,
       token: 0,
     };
+
+    video.volume = DEFAULT_VOLUME;
+    setupCameraSettings(tile);
 
     select.addEventListener("change", () => {
       startTile(tile, select.value);
@@ -562,6 +679,7 @@
   function setCellState(tile, state, title = "", detail = "") {
     tile.cell.dataset.state = state;
     if (tile.muteBtn) syncMuteButton(tile);
+    if (state !== "ready" && tile.closeSettingsPanel) tile.closeSettingsPanel();
 
     if (state === "ready") {
       tile.status.hidden = true;
@@ -657,6 +775,7 @@
 
       tile.stream = stream;
       tile.video.srcObject = stream;
+      tile.video.volume = tile.volume;
       await tile.video.play().catch(() => {});
       setCellState(tile, "ready");
       hideNotice();
@@ -732,6 +851,93 @@
           title: "Could not start camera",
           detail: (err && err.message) || "Unknown error.",
         };
+    }
+  }
+
+  /* ---------- Per-camera settings popover ---------- */
+
+  function percent(volume) {
+    return `${Math.round(volume * 100)}%`;
+  }
+
+  function setTileVolume(tile, value) {
+    const volume = Math.max(0, Math.min(1, value));
+    tile.volume = volume;
+    tile.video.volume = volume;
+    if (tile.updateVolumeUI) tile.updateVolumeUI();
+  }
+
+  function setupCameraSettings(tile) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-btn";
+    button.setAttribute("aria-label", `Settings for camera ${tile.index + 1}`);
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", `camera-settings-${tile.index + 1}`);
+    button.title = "Camera settings";
+    button.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 7h16"/>
+        <path d="M4 12h16"/>
+        <path d="M4 17h16"/>
+        <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none"/>
+        <circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none"/>
+        <circle cx="9" cy="17" r="1.7" fill="currentColor" stroke="none"/>
+      </svg>
+    `;
+
+    const panel = document.createElement("div");
+    panel.className = "settings-popover";
+    panel.id = `camera-settings-${tile.index + 1}`;
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", `Camera ${tile.index + 1} settings`);
+    panel.innerHTML = `
+      <h2 class="settings-heading">Camera settings</h2>
+      <div class="settings-section">
+        <div class="settings-row">
+          <label class="settings-label" for="volume-slider-${tile.index + 1}">Volume</label>
+          <span class="settings-value">${percent(tile.volume)}</span>
+        </div>
+        <input class="settings-range" id="volume-slider-${tile.index + 1}" type="range" min="0" max="100" step="1" value="${Math.round(tile.volume * 100)}">
+      </div>
+    `;
+
+    const slider = panel.querySelector(".settings-range");
+    const value = panel.querySelector(".settings-value");
+
+    const close = () => {
+      panel.classList.remove("open");
+      button.setAttribute("aria-expanded", "false");
+    };
+
+    const open = () => {
+      panel.classList.add("open");
+      button.setAttribute("aria-expanded", "true");
+      slider.focus({ preventScroll: true });
+    };
+
+    button.addEventListener("click", () => {
+      if (panel.classList.contains("open")) close();
+      else open();
+    });
+    slider.addEventListener("input", () => {
+      setTileVolume(tile, Number(slider.value) / 100);
+    });
+
+    tile.cell.append(button, panel);
+    tile.settingsBtn = button;
+    tile.settingsPanel = panel;
+    tile.closeSettingsPanel = close;
+    tile.updateVolumeUI = () => {
+      slider.value = String(Math.round(tile.volume * 100));
+      value.textContent = percent(tile.volume);
+    };
+    tile.updateVolumeUI();
+  }
+
+  function closeSettingsPanels() {
+    for (const tile of tiles) {
+      if (tile.closeSettingsPanel) tile.closeSettingsPanel();
     }
   }
 
@@ -812,6 +1018,7 @@
         });
         stream.addTrack(track);
       }
+      tile.video.volume = tile.volume;
       tile.video.muted = false;
       await tile.video.play().catch(() => {});
       syncMuteButton(tile);
@@ -1094,6 +1301,24 @@
 
   window.addEventListener("beforeunload", () => {
     for (const tile of tiles) stopTile(tile);
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!(event.target instanceof Node)) return;
+    for (const tile of tiles) {
+      if (!tile.settingsPanel || !tile.settingsPanel.classList.contains("open")) continue;
+      if (
+        tile.settingsPanel.contains(event.target) ||
+        (tile.settingsBtn && tile.settingsBtn.contains(event.target))
+      ) {
+        continue;
+      }
+      if (tile.closeSettingsPanel) tile.closeSettingsPanel();
+    }
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeSettingsPanels();
   });
 
   init();
