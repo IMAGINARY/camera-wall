@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230b0d11'/%3E%3Cpath d='M15 10.2 19.4 8a1 1 0 0 1 1.6.9v6.2a1 1 0 0 1-1.6.9L15 13.8' fill='none' stroke='%236ea8fe' stroke-width='1.7' stroke-linejoin='round'/%3E%3Crect x='2.5' y='6' width='12.5' height='12' rx='2.4' fill='none' stroke='%236ea8fe' stroke-width='1.7'/%3E%3C/svg%3E">
+<title>Multicam View</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #07080a;
+    --panel: #0e1014;
+    --line: #1d212a;
+    --line-strong: #2d3340;
+    --text: #eef1f6;
+    --muted: #98a2b3;
+    --accent: #6ea8fe;
+    --radius: clamp(8px, 1.1vmin, 16px);
+    --gap: clamp(4px, 1vmin, 12px);
+    --pad: clamp(8px, 1.6vmin, 18px);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    background: var(--bg);
+  }
+
+  /* ---------- Header ---------- */
+
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: clamp(8px, 2vmin, 24px);
+    padding: var(--pad) clamp(10px, 2vmin, 26px);
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(#0d0f13, #090a0d);
+    z-index: 5;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: clamp(7px, 1.2vmin, 14px);
+    min-width: 0;
+  }
+
+  .brand > svg {
+    width: clamp(20px, 2.8vmin, 32px);
+    height: auto;
+    flex: none;
+    color: var(--accent);
+  }
+
+  .brand-text { min-width: 0; }
+
+  .brand h1 {
+    margin: 0;
+    font-size: clamp(0.95rem, 2.1vmin, 1.55rem);
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+
+  .brand p {
+    margin: 0.15em 0 0;
+    color: var(--muted);
+    font-size: clamp(0.7rem, 1.45vmin, 0.9rem);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: clamp(6px, 1vmin, 10px);
+    flex: none;
+  }
+
+  button {
+    font: inherit;
+    font-size: clamp(0.74rem, 1.5vmin, 0.92rem);
+    font-weight: 500;
+    color: var(--text);
+    background: #171a21;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: clamp(6px, 1vmin, 10px) clamp(11px, 1.7vmin, 18px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5em;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.06s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:hover { background: #20242d; border-color: #3d4657; }
+  button:active { transform: scale(0.98); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  button svg {
+    width: 1.15em;
+    height: 1.15em;
+    flex: none;
+  }
+
+  #fullscreenBtn .icon-exit { display: none; }
+  #fullscreenBtn[aria-pressed="true"] .icon-enter { display: none; }
+  #fullscreenBtn[aria-pressed="true"] .icon-exit { display: inline-block; }
+
+  /* ---------- Grid ---------- */
+
+  #grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: var(--gap);
+    padding: var(--gap);
+  }
+
+  .cell {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #0a0c10;
+  }
+
+  .cell video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    /* Keep the camera image's native aspect ratio intact (letterbox if needed). */
+    object-fit: contain;
+    background: #000;
+    display: block;
+  }
+
+  /* Bar with the camera picker */
+  .cell-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    padding: clamp(8px, 1.7vmin, 18px);
+    padding-top: clamp(24px, 5vmin, 52px);
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0));
+    pointer-events: none;
+  }
+
+  select {
+    pointer-events: auto;
+    appearance: none;
+    -webkit-appearance: none;
+    font: inherit;
+    font-size: clamp(0.7rem, 1.4vmin, 0.9rem);
+    font-weight: 500;
+    color: var(--text);
+    background-color: rgba(14, 17, 22, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    padding: clamp(6px, 1vmin, 10px) clamp(28px, 3.6vmin, 40px) clamp(6px, 1vmin, 10px) clamp(11px, 1.6vmin, 17px);
+    width: auto;
+    min-width: 0;
+    max-width: min(100%, 46ch);
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23eef1f6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right clamp(10px, 1.4vmin, 16px) center;
+    background-size: clamp(10px, 1.3vmin, 14px);
+    text-overflow: ellipsis;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  select:hover { background-color: rgba(26, 31, 40, 0.92); border-color: rgba(255, 255, 255, 0.28); }
+  select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  select option { background: #14171d; color: var(--text); }
+
+  /* Status overlay (covers video while idle / loading / failed) */
+  .cell-status {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8em;
+    padding: clamp(12px, 2.4vmin, 28px);
+    text-align: center;
+    background: #0a0c10;
+    color: var(--muted);
+    font-size: clamp(0.72rem, 1.55vmin, 0.95rem);
+    line-height: 1.45;
+  }
+
+  .cell-status[hidden] { display: none; }
+
+  .cell-status .status-title {
+    color: var(--text);
+    font-weight: 600;
+    font-size: clamp(0.8rem, 1.7vmin, 1.05rem);
+  }
+
+  .cell-status .status-detail {
+    max-width: 34ch;
+  }
+
+  .spinner {
+    width: clamp(18px, 2.6vmin, 30px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.16);
+    border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- Notice toast ---------- */
+
+  .notice {
+    position: fixed;
+    left: 50%;
+    bottom: clamp(12px, 2.5vmin, 28px);
+    transform: translateX(-50%);
+    z-index: 20;
+    max-width: min(92vw, 62ch);
+    padding: clamp(10px, 1.5vmin, 14px) clamp(14px, 2vmin, 22px);
+    border: 1px solid #4b3a1f;
+    border-radius: 12px;
+    background: rgba(38, 28, 14, 0.94);
+    color: #f3dfb8;
+    font-size: clamp(0.76rem, 1.5vmin, 0.92rem);
+    line-height: 1.45;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  .notice[hidden] { display: none; }
+
+  /* ---------- Fullscreen ---------- */
+
+  #app:fullscreen,
+  #app:-webkit-full-screen {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    background: #000;
+  }
+
+  #app::backdrop { background: #000; }
+
+  #app:fullscreen header { padding-top: clamp(6px, 1vmin, 12px); padding-bottom: clamp(6px, 1vmin, 12px); }
+  #app:fullscreen #grid { padding: calc(var(--gap) / 2); gap: calc(var(--gap) / 2); }
+  #app:fullscreen .cell { border-radius: 4px; border-color: #000; }
+
+  /* ---------- Small screens ---------- */
+
+  @media (max-width: 560px) {
+    .brand p { display: none; }
+    #fullscreenBtn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    #fullscreenBtn { padding: clamp(6px, 1vmin, 10px); }
+    #refreshBtn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    #refreshBtn { padding: clamp(6px, 1vmin, 10px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+    .spinner { animation-duration: 2.4s; }
+  }
+</style>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 10.2 19.4 8a1 1 0 0 1 1.6.9v6.2a1 1 0 0 1-1.6.9L15 13.8"/>
+          <rect x="2.5" y="6" width="12.5" height="12" rx="2.4"/>
+        </svg>
+        <div class="brand-text">
+          <h1>Multicam View</h1>
+          <p>Four cameras, one wall</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="refreshBtn" type="button" title="Re-scan for connected cameras">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <path d="M21 3v6h-6"/>
+          </svg>
+          <span class="label">Refresh</span>
+        </button>
+        <button id="fullscreenBtn" type="button" aria-pressed="false" title="Toggle fullscreen (F)">
+          <svg class="icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+            <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+          </svg>
+          <svg class="icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3v3a2 2 0 0 1-2 2H3"/>
+            <path d="M21 8h-3a2 2 0 0 1-2-2V3"/>
+            <path d="M3 16h3a2 2 0 0 1 2 2v3"/>
+            <path d="M16 21v-3a2 2 0 0 1 2-2h3"/>
+          </svg>
+          <span class="label">Fullscreen</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="grid" aria-label="Camera wall"></main>
+  </div>
+
+  <div id="notice" class="notice" role="alert" hidden></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const SLOT_COUNT = 4;
+  const grid = document.getElementById("grid");
+  const noticeEl = document.getElementById("notice");
+  const refreshBtn = document.getElementById("refreshBtn");
+  const fullscreenBtn = document.getElementById("fullscreenBtn");
+  const app = document.getElementById("app");
+  const media = navigator.mediaDevices;
+
+  /** @type {{cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, token: number}[]} */
+  const tiles = [];
+  let devices = [];
+  let labelsRefreshed = false;
+  let noticeTimer = 0;
+
+  /* ---------- Browser support ---------- */
+
+  const supported = !!(media && media.getUserMedia && media.enumerateDevices);
+  const secure = window.isSecureContext !== false;
+
+  /* ---------- Build the 2x2 wall ---------- */
+
+  function createTile(index) {
+    const cell = document.createElement("section");
+    cell.className = "cell";
+    cell.setAttribute("aria-label", `Camera view ${index + 1}`);
+
+    const video = document.createElement("video");
+    video.autoplay = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("muted", "");
+    video.setAttribute("autoplay", "");
+
+    const status = document.createElement("div");
+    status.className = "cell-status";
+    status.hidden = true;
+
+    const bar = document.createElement("div");
+    bar.className = "cell-bar";
+
+    const select = document.createElement("select");
+    select.id = `camera-select-${index + 1}`;
+    select.name = `camera-${index + 1}`;
+    select.setAttribute("aria-label", `Camera for view ${index + 1}`);
+    select.append(new Option("Off", ""));
+    select.addEventListener("change", () => {
+      startTile(tile, select.value);
+    });
+
+    bar.append(select);
+    cell.append(video, status, bar);
+    grid.append(cell);
+
+    const tile = {
+      cell,
+      video,
+      select,
+      status,
+      stream: null,
+      deviceId: null,
+      token: 0,
+    };
+    tiles.push(tile);
+    setCellState(tile, "idle", "Waiting for camera permission…");
+  }
+
+  /* ---------- Tile state ---------- */
+
+  function setCellState(tile, state, title = "", detail = "") {
+    tile.cell.dataset.state = state;
+
+    if (state === "ready") {
+      tile.status.hidden = true;
+      tile.status.replaceChildren();
+      return;
+    }
+
+    tile.status.hidden = false;
+    tile.status.replaceChildren();
+
+    if (state === "loading") {
+      const spinner = document.createElement("span");
+      spinner.className = "spinner";
+      spinner.setAttribute("aria-hidden", "true");
+      tile.status.append(spinner);
+    }
+
+    if (title) {
+      const titleEl = document.createElement("span");
+      titleEl.className = "status-title";
+      titleEl.textContent = title;
+      tile.status.append(titleEl);
+    }
+
+    if (detail) {
+      const detailEl = document.createElement("span");
+      detailEl.className = "status-detail";
+      detailEl.textContent = detail;
+      tile.status.append(detailEl);
+    }
+  }
+
+  function stopTile(tile) {
+    tile.token += 1;
+    if (tile.stream) {
+      for (const track of tile.stream.getTracks()) track.stop();
+      tile.stream = null;
+    }
+    tile.video.srcObject = null;
+  }
+
+  /* ---------- Camera streams ---------- */
+
+  async function startTile(tile, deviceId, attempt = 1) {
+    stopTile(tile);
+    tile.deviceId = deviceId || null;
+
+    if (!deviceId) {
+      setCellState(tile, "idle", "No camera selected", "Pick a camera from the menu below.");
+      return;
+    }
+
+    if (!supported) {
+      setCellState(tile, "error", "Camera access unavailable", "Open this page in a modern browser, served over https:// or http://localhost.");
+      return;
+    }
+
+    const token = tile.token;
+    setCellState(tile, "loading", "Connecting…");
+
+    try {
+      const stream = await media.getUserMedia({
+        audio: false,
+        video: {
+          deviceId: { exact: deviceId },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      });
+
+      // A newer selection (or an Off click) landed while we were waiting.
+      if (token !== tile.token) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+
+      tile.stream = stream;
+      tile.video.srcObject = stream;
+      await tile.video.play().catch(() => {});
+      setCellState(tile, "ready");
+      hideNotice();
+
+      const track = stream.getVideoTracks()[0];
+      if (track) {
+        track.addEventListener("ended", () => {
+          if (tile.stream === stream) {
+            tile.stream = null;
+            setCellState(tile, "error", "Camera disconnected", "Reconnect it, then press Refresh.");
+          }
+        });
+      }
+
+      // Labels are only exposed after permission is granted.
+      if (!labelsRefreshed && devices.some((d) => !d.label)) {
+        labelsRefreshed = true;
+        refreshDevices();
+      }
+    } catch (err) {
+      if (token !== tile.token) return;
+
+      // A camera that was just released (e.g. by the permission probe) can take a
+      // moment to become readable again. Give it one more try before failing.
+      if (attempt < 2 && (err.name === "NotReadableError" || err.name === "TrackStartError")) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        if (token !== tile.token) return;
+        await startTile(tile, deviceId, attempt + 1);
+        return;
+      }
+
+      const { title, detail } = describeError(err);
+      setCellState(tile, "error", title, detail);
+    }
+  }
+
+  function describeError(err) {
+    switch (err && err.name) {
+      case "NotAllowedError":
+      case "PermissionDeniedError":
+        return {
+          title: "Camera permission blocked",
+          detail: "Allow camera access for this page in your browser settings, then reload.",
+        };
+      case "NotFoundError":
+      case "DevicesNotFoundError":
+        return {
+          title: "Camera not found",
+          detail: "It may have been unplugged. Reconnect it and press Refresh.",
+        };
+      case "NotReadableError":
+      case "TrackStartError":
+        return {
+          title: "Camera unavailable",
+          detail: "Another app may be using it, or the same camera is selected in two views.",
+        };
+      case "OverconstrainedError":
+      case "ConstraintNotSatisfiedError":
+        return {
+          title: "Unsupported camera settings",
+          detail: "This camera rejected the requested video mode. Try selecting it again.",
+        };
+      case "SecurityError":
+        return {
+          title: "Blocked by the browser",
+          detail: "Camera access needs https:// or http://localhost.",
+        };
+      default:
+        return {
+          title: "Could not start camera",
+          detail: (err && err.message) || "Unknown error.",
+        };
+    }
+  }
+
+  /* ---------- Camera list ---------- */
+
+  function buildLabelMap(list) {
+    const seen = new Map();
+    return list.map((device, index) => {
+      let label = (device.label || "").trim();
+      if (!label) label = `Camera ${index + 1}`;
+      const count = seen.get(label) || 0;
+      seen.set(label, count + 1);
+      return count ? `${label} (${count + 1})` : label;
+    });
+  }
+
+  function fillSelect(tile, labels) {
+    const current = tile.deviceId || "";
+    const select = tile.select;
+    select.replaceChildren();
+
+    select.append(new Option("Off", ""));
+
+    devices.forEach((device, index) => {
+      select.append(new Option(labels[index], device.deviceId));
+    });
+
+    if (current) {
+      const exists = devices.some((device) => device.deviceId === current);
+      if (!exists) select.append(new Option("Camera unavailable", current));
+      select.value = current;
+    } else {
+      select.value = "";
+    }
+  }
+
+  async function refreshDevices() {
+    if (!supported) return;
+    try {
+      const all = await media.enumerateDevices();
+      devices = all.filter((device) => device.kind === "videoinput");
+    } catch (err) {
+      devices = [];
+    }
+
+    const labels = buildLabelMap(devices);
+    for (const tile of tiles) fillSelect(tile, labels);
+
+    if (!devices.length) {
+      if (!tiles.some((tile) => tile.deviceId)) {
+        for (const tile of tiles) {
+          setCellState(tile, "idle", "No cameras found", "Connect a camera, then press Refresh.");
+        }
+      }
+      showNotice(
+        secure
+          ? "No cameras found. Connect one and press Refresh."
+          : "Camera access needs a secure context. Serve this page from http://localhost or https://."
+      );
+    }
+
+    return devices;
+  }
+
+  /* ---------- Fullscreen ---------- */
+
+  function fullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function fullscreenAvailable() {
+    return Boolean(
+      document.fullscreenEnabled ||
+      document.webkitFullscreenEnabled ||
+      app.requestFullscreen ||
+      app.webkitRequestFullscreen
+    );
+  }
+
+  function syncFullscreenButton() {
+    if (fullscreenBtn.disabled) return;
+    const active = Boolean(fullscreenElement());
+    fullscreenBtn.setAttribute("aria-pressed", String(active));
+    const label = fullscreenBtn.querySelector(".label");
+    if (label) label.textContent = active ? "Exit fullscreen" : "Fullscreen";
+    fullscreenBtn.title = active ? "Exit fullscreen (F)" : "Enter fullscreen (F)";
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (fullscreenElement()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else if (app.requestFullscreen) {
+        await app.requestFullscreen();
+      } else if (app.webkitRequestFullscreen) {
+        app.webkitRequestFullscreen();
+      }
+    } catch (err) {
+      showNotice(`Fullscreen could not start: ${err.message || err.name}`);
+    }
+    syncFullscreenButton();
+  }
+
+  function initFullscreen() {
+    if (!fullscreenAvailable()) {
+      fullscreenBtn.disabled = true;
+      fullscreenBtn.title = "Fullscreen is not supported in this browser";
+      return;
+    }
+
+    fullscreenBtn.addEventListener("click", toggleFullscreen);
+
+    const onChange = () => syncFullscreenButton();
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("webkitfullscreenchange", onChange);
+
+    window.addEventListener("keydown", (event) => {
+      if (event.key.toLowerCase() !== "f") return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, select, textarea, button")) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      event.preventDefault();
+      toggleFullscreen();
+    });
+  }
+
+  /* ---------- Notice ---------- */
+
+  function showNotice(message, timeout = 0) {
+    noticeEl.textContent = message;
+    noticeEl.hidden = false;
+    clearTimeout(noticeTimer);
+    if (timeout > 0) {
+      noticeTimer = window.setTimeout(hideNotice, timeout);
+    }
+  }
+
+  function hideNotice() {
+    clearTimeout(noticeTimer);
+    noticeEl.hidden = true;
+  }
+
+  /* ---------- Start-up ---------- */
+
+  async function init() {
+    for (let i = 0; i < SLOT_COUNT; i += 1) createTile(i);
+    initFullscreen();
+    syncFullscreenButton();
+
+    if (!supported) {
+      for (const tile of tiles) {
+        setCellState(
+          tile,
+          "error",
+          "Camera access unavailable",
+          "This browser does not expose a camera API. Try Chrome, Edge, Firefox or Safari."
+        );
+      }
+      showNotice("Camera access is not available in this browser or context. Serve the page from http://localhost or https://.");
+      return;
+    }
+
+    if (!secure) {
+      showNotice("This page is not in a secure context. For camera access, serve it from http://localhost or https://.");
+    }
+
+    // Ask once so device labels appear and the user sees a single permission prompt.
+    let probeError = null;
+    try {
+      const probe = await media.getUserMedia({ video: true });
+      for (const track of probe.getTracks()) track.stop();
+    } catch (err) {
+      probeError = err;
+    }
+
+    await refreshDevices();
+
+    if (probeError && (probeError.name === "NotAllowedError" || probeError.name === "SecurityError")) {
+      const { title, detail } = describeError(probeError);
+      for (const tile of tiles) {
+        tile.deviceId = null;
+        setCellState(tile, "error", title, detail);
+      }
+      showNotice(`${title}. ${detail}`);
+      return;
+    }
+
+    if (probeError && !devices.length) {
+      const { title, detail } = describeError(probeError);
+      showNotice(`${title}. ${detail}`);
+    }
+
+    assignDefaultCameras();
+  }
+
+  function assignDefaultCameras() {
+    const used = new Set();
+    for (const tile of tiles) {
+      if (tile.deviceId) used.add(tile.deviceId);
+    }
+
+    for (const tile of tiles) {
+      if (tile.deviceId) continue;
+      const device = devices.find((candidate) => !used.has(candidate.deviceId));
+      if (!device) return;
+      used.add(device.deviceId);
+      tile.select.value = device.deviceId;
+      startTile(tile, device.deviceId);
+    }
+  }
+
+  /* ---------- Wiring ---------- */
+
+  refreshBtn.addEventListener("click", async () => {
+    if (!supported) {
+      showNotice("Camera access is not available in this browser.");
+      return;
+    }
+    const found = await refreshDevices();
+    showNotice(
+      found.length
+        ? `${found.length} camera${found.length === 1 ? "" : "s"} available. Pick one from any view's menu.`
+        : "No cameras found.",
+      3000
+    );
+  });
+
+  if (media && media.addEventListener) {
+    media.addEventListener("devicechange", () => {
+      refreshDevices();
+    });
+  }
+
+  window.addEventListener("beforeunload", () => {
+    for (const tile of tiles) stopTile(tile);
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>
