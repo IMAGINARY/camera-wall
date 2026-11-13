@@ -21,6 +21,7 @@
     --pad: clamp(8px, 1.6vmin, 18px);
     --ctrl-size: clamp(30px, 4.2vmin, 42px);
     --ctrl-inset: clamp(8px, 1.5vmin, 16px);
+    --ctrl-gap: clamp(4px, 0.7vmin, 7px);
   }
 
   * { box-sizing: border-box; }
@@ -168,10 +169,10 @@
 
   /* ---------- Per-camera settings popover ---------- */
 
-  .settings-btn {
+  .settings-btn,
+  .expand-btn {
     position: absolute;
     top: var(--ctrl-inset);
-    right: calc(var(--ctrl-inset) + var(--ctrl-size) + clamp(4px, 0.7vmin, 7px));
     z-index: 3;
     display: none;
     width: var(--ctrl-size);
@@ -185,9 +186,21 @@
     -webkit-backdrop-filter: blur(8px);
   }
 
-  .cell[data-state="ready"] .settings-btn { display: inline-flex; }
-  .settings-btn:hover { background: rgba(26, 31, 40, 0.92); border-color: rgba(255, 255, 255, 0.32); }
-  .settings-btn svg { width: 55%; height: 55%; }
+  .settings-btn { right: calc(var(--ctrl-inset) + var(--ctrl-size) + var(--ctrl-gap)); }
+  .expand-btn { right: calc(var(--ctrl-inset) + var(--ctrl-size) * 2 + var(--ctrl-gap) * 2); }
+
+  .cell[data-state="ready"] .settings-btn,
+  .cell[data-state="ready"] .expand-btn,
+  .cell.enlarged .expand-btn { display: inline-flex; }
+
+  .settings-btn:hover,
+  .expand-btn:hover { background: rgba(26, 31, 40, 0.92); border-color: rgba(255, 255, 255, 0.32); }
+  .settings-btn svg,
+  .expand-btn svg { width: 55%; height: 55%; }
+
+  .expand-btn .icon-restore { display: none; }
+  .expand-btn[aria-pressed="true"] .icon-expand { display: none; }
+  .expand-btn[aria-pressed="true"] .icon-restore { display: inline-block; }
 
   .settings-popover {
     position: absolute;
@@ -288,6 +301,20 @@
     padding: var(--gap);
   }
 
+  #grid.enlarged {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  #grid.enlarged .cell:not(.enlarged) { display: none; }
+
+  #grid.enlarged .cell.enlarged { animation: enlarge-in 0.18s ease; }
+
+  @keyframes enlarge-in {
+    from { opacity: 0.5; transform: scale(0.985); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
   .cell {
     position: relative;
     min-width: 0;
@@ -296,6 +323,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: #0a0c10;
+    touch-action: manipulation;
   }
 
   .cell video {
@@ -416,7 +444,8 @@
 
   .cell-bar,
   .mute-btn,
-  .settings-btn {
+  .settings-btn,
+  .expand-btn {
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
@@ -426,7 +455,8 @@
 
   .cell.controls-visible .cell-bar,
   .cell.controls-visible .mute-btn,
-  .cell.controls-visible .settings-btn {
+  .cell.controls-visible .settings-btn,
+  .cell.controls-visible .expand-btn {
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
@@ -490,6 +520,7 @@
   @media (prefers-reduced-motion: reduce) {
     button { transition: none; }
     .spinner { animation-duration: 2.4s; }
+    #grid.enlarged .cell.enlarged { animation: none; }
   }
 </style>
 </head>
@@ -572,7 +603,7 @@
     { value: "60", label: "60 fps" },
   ];
 
-  /** @type {{index: number, cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, muteBtn: HTMLButtonElement, settingsBtn: HTMLButtonElement, settingsPanel: HTMLElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, volume: number, audioEnabled: boolean, audioToken: number, token: number, controlsTimer: number, closeSettingsPanel?: () => void, updateVolumeUI?: () => void}[]} */
+  /** @type {{index: number, cell: HTMLElement, video: HTMLVideoElement, select: HTMLSelectElement, resolutionSelect: HTMLSelectElement, fpsSelect: HTMLSelectElement, muteBtn: HTMLButtonElement, expandBtn: HTMLButtonElement, settingsBtn: HTMLButtonElement, settingsPanel: HTMLElement, status: HTMLElement, stream: MediaStream|null, deviceId: string|null, resolution: string, frameRate: string, volume: number, audioEnabled: boolean, audioToken: number, token: number, controlsTimer: number, closeSettingsPanel?: () => void, updateVolumeUI?: () => void}[]} */
   const tiles = [];
   let devices = [];
   let labelsRefreshed = false;
@@ -657,8 +688,29 @@
       </svg>
     `;
 
+    const expandBtn = document.createElement("button");
+    expandBtn.type = "button";
+    expandBtn.className = "expand-btn";
+    expandBtn.setAttribute("aria-pressed", "false");
+    expandBtn.setAttribute("aria-label", `Enlarge camera ${index + 1}`);
+    expandBtn.title = "Enlarge view";
+    expandBtn.innerHTML = `
+      <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+        <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+        <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+        <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+      </svg>
+      <svg class="icon-restore" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 3v3a2 2 0 0 1-2 2H3"/>
+        <path d="M21 8h-3a2 2 0 0 1-2-2V3"/>
+        <path d="M3 16h3a2 2 0 0 1 2 2v3"/>
+        <path d="M16 21v-3a2 2 0 0 1 2-2h3"/>
+      </svg>
+    `;
+
     bar.append(select, streamOptions);
-    cell.append(video, status, bar, muteBtn);
+    cell.append(video, status, bar, muteBtn, expandBtn);
     grid.append(cell);
 
     const tile = {
@@ -669,6 +721,7 @@
       resolutionSelect,
       fpsSelect,
       muteBtn,
+      expandBtn,
       status,
       stream: null,
       deviceId: null,
@@ -699,6 +752,10 @@
     muteBtn.addEventListener("click", () => {
       if (tile.audioEnabled) muteTile(tile);
       else unmuteTile(tile);
+    });
+    expandBtn.addEventListener("click", (event) => {
+      if (event.detail > 1) return;
+      toggleEnlargedView(tile);
     });
 
     tiles.push(tile);
@@ -754,6 +811,46 @@
       if (event.relatedTarget instanceof Node && cell.contains(event.relatedTarget)) return;
       scheduleControlsHide(tile, 600);
     });
+    cell.addEventListener("dblclick", (event) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest("button, select, input, .cell-bar, .settings-popover")
+      ) {
+        return;
+      }
+      toggleEnlargedView(tile);
+      if (document.activeElement === cell) cell.blur();
+    });
+  }
+
+  /* ---------- Enlarged camera view ---------- */
+
+  function syncExpandButton(tile, enlarged) {
+    tile.expandBtn.setAttribute("aria-pressed", String(enlarged));
+    tile.expandBtn.setAttribute("aria-label", `${enlarged ? "Restore" : "Enlarge"} camera ${tile.index + 1}`);
+    tile.expandBtn.title = enlarged ? "Restore 2×2 view" : "Enlarge view";
+  }
+
+  function setEnlargedView(tile, enlarged) {
+    const previous = tiles.find((other) => other.cell.classList.contains("enlarged"));
+    if (previous && previous !== tile) syncExpandButton(previous, false);
+
+    for (const other of tiles) {
+      other.cell.classList.toggle("enlarged", other === tile && enlarged);
+    }
+    grid.classList.toggle("enlarged", enlarged);
+    syncExpandButton(tile, enlarged);
+    showControls(tile);
+  }
+
+  function toggleEnlargedView(tile) {
+    setEnlargedView(tile, !tile.cell.classList.contains("enlarged"));
+  }
+
+  function restoreEnlargedView() {
+    const enlarged = tiles.find((tile) => tile.cell.classList.contains("enlarged"));
+    if (enlarged) setEnlargedView(enlarged, false);
   }
 
   /* ---------- Tile state ---------- */
@@ -1405,7 +1502,19 @@
   });
 
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeSettingsPanels();
+    if (event.key !== "Escape") return;
+
+    const panelOpen = tiles.some(
+      (tile) => tile.settingsPanel && tile.settingsPanel.classList.contains("open")
+    );
+    if (panelOpen) {
+      closeSettingsPanels();
+      return;
+    }
+
+    // Let a focused <select> close its native menu first.
+    if (event.target instanceof HTMLElement && event.target.closest("select")) return;
+    restoreEnlargedView();
   });
 
   init();
