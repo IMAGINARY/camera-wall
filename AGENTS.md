@@ -14,6 +14,7 @@
 - Streams start video-only. Audio is acquired lazily on unmute, preferring the microphone with the same `groupId` as the camera, then the default mic. Never request audio in the initial camera call; a denied mic would block video. Audio defaults muted.
 - Resolution and frame rate use `ideal` constraints. `object-fit: contain` preserves the camera's aspect ratio; don't switch it to `cover`.
 - Per-camera controls auto-hide via the `.controls-visible` class. The settings popover is a generic container; add future controls as `.settings-section`s.
+- Enlarged mode fills the window: the header is hidden and the grid padding/gap plus the tile border/radius drop to zero. Per-camera controls remain the way out, so keep them working while enlarged.
 - Keep the page self-contained: no external CSS/JS/fonts/images; the favicon is a data URI.
 
 ## Conventions
