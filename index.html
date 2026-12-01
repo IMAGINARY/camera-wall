@@ -784,14 +784,20 @@
 
     select.addEventListener("change", () => {
       startTile(tile, select.value);
+      select.blur();
+      scheduleControlsHide(tile);
     });
     resolutionSelect.addEventListener("change", () => {
       tile.resolution = resolutionSelect.value;
       if (tile.deviceId) startTile(tile, tile.deviceId);
+      resolutionSelect.blur();
+      scheduleControlsHide(tile);
     });
     fpsSelect.addEventListener("change", () => {
       tile.frameRate = fpsSelect.value;
       if (tile.deviceId) startTile(tile, tile.deviceId);
+      fpsSelect.blur();
+      scheduleControlsHide(tile);
     });
     muteBtn.addEventListener("click", () => {
       if (tile.audioEnabled) muteTile(tile);
@@ -800,6 +806,7 @@
     expandBtn.addEventListener("click", (event) => {
       if (event.detail > 1) return;
       toggleEnlargedView(tile);
+      expandBtn.blur();
     });
 
     tiles.push(tile);
